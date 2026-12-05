@@ -32,15 +32,16 @@ export function ownerDay(
 ): OwnerDay {
   const column = findColumn(doc, dayIndex, week, owner)
   const intervals = column ? columnIntervals(doc, column.index) : []
-  const occupied: DaySegment[] = intervals
-    .filter((item) => item.endMin > item.startMin)
-    .map((item) => ({
-      startMin: item.startMin,
-      endMin: item.endMin,
-      kind: item.status,
-      label: item.label,
-    }))
-    .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin)
+  const occupied = mergeSameLabel(
+    intervals
+      .filter((item) => item.endMin > item.startMin)
+      .map((item) => ({
+        startMin: item.startMin,
+        endMin: item.endMin,
+        kind: item.status,
+        label: item.label,
+      })),
+  )
 
   let spanStart = windowStart
   let spanEnd = windowEnd
@@ -54,6 +55,22 @@ export function ownerDay(
   }
 
   return { owner, spanStart, spanEnd, occupied, segments: paint(spanStart, spanEnd, occupied) }
+}
+
+function mergeSameLabel(items: DaySegment[]): DaySegment[] {
+  const sorted = [...items].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin)
+  const merged: DaySegment[] = []
+  for (const item of sorted) {
+    const last = merged[merged.length - 1]
+    const same =
+      last &&
+      last.kind === item.kind &&
+      last.label.trim() === item.label.trim() &&
+      item.startMin <= last.endMin
+    if (same && last) last.endMin = Math.max(last.endMin, item.endMin)
+    else merged.push({ ...item })
+  }
+  return merged
 }
 
 function paint(start: number, end: number, occupied: DaySegment[]): DaySegment[] {

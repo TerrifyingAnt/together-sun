@@ -39,6 +39,26 @@ describe('день сегодня', () => {
     ])
   })
 
+  it('склеивает подряд идущие слоты с одним тэгом до конца последнего', () => {
+    const repeated = documentFromParse(
+      parseSchedule([
+        ['Таблица', 'Понедельник'],
+        ['', 'I С'],
+        ['9:00', 'пары'],
+        ['10:00', 'пары'],
+        ['11:00', 'пары'],
+        ['12:00', ''],
+        ['14:00', 'пары'],
+        ['15:00', 'конец'],
+      ]),
+    )
+    const day = ownerDay(repeated, 0, 1, 'С', 9 * 60, 23 * 60)
+    expect(day.occupied).toEqual([
+      { startMin: 9 * 60, endMin: 12 * 60, kind: 'busy', label: 'пары' },
+      { startMin: 14 * 60, endMin: 15 * 60, kind: 'busy', label: 'пары' },
+    ])
+  })
+
   it('пустой день остаётся свободным на всё окно', () => {
     const tuesday = ownerDay(schedule, 1, 1, 'С', 9 * 60, 23 * 60)
     expect(tuesday.occupied).toEqual([])
