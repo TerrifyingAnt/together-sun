@@ -4,6 +4,7 @@ import { saveConfig, updateDisplayName } from '@/data/social'
 import type { AppConfig } from '@/data/models'
 import { isTechnicalEmail } from '@/domain/authEmail'
 import { isIsoMonday, isValidWindow } from '@/domain/slots/suggest'
+import { weekNumber, weekOneStartForToday } from '@/domain/week'
 import { authEmailDomain } from '@/env'
 import { ru } from '@/i18n/ru'
 import { authService, notifier, passwordError } from '@/platform'
@@ -110,6 +111,27 @@ export function SettingsScreen() {
     }
   }
 
+  async function chooseTodayWeek(week: 1 | 2) {
+    if (!draft || !user) return
+    const next = { ...draft, weekOneStartDate: weekOneStartForToday(new Date(), week) }
+    setDraft(next)
+    const letters = Object.values(next.columnOwners)
+    if (letters.length < 2) {
+      notifier.toast(ru.settings.needPartner)
+      return
+    }
+    if (new Set(letters).size < 2) {
+      notifier.toast(ru.settings.sameLetter)
+      return
+    }
+    try {
+      await saveConfig({ ...next, minMeetingMinutes: Math.round(next.minMeetingMinutes) })
+      notifier.toast(ru.settings.configSaved)
+    } catch {
+      notifier.toast(ru.auth.offline)
+    }
+  }
+
   function setPartner(uid: string, letter: 'С' | 'А', partnerName: string) {
     if (!draft || !user) return
     const owners = { [user.uid]: draft.columnOwners[user.uid] ?? 'С' }
@@ -183,6 +205,24 @@ export function SettingsScreen() {
       {draft && user ? (
         <form onSubmit={saveScheduleConfig} className="mt-4 space-y-3 rounded-3xl bg-card p-5 shadow-card">
           <h2 className="font-semibold">{ru.settings.owners}</h2>
+          <div>
+            <p className="mb-2 text-sm text-muted">{ru.settings.todayWeek}</p>
+            <div className="flex gap-2">
+              {([1, 2] as const).map((week) => {
+                const active = weekNumber(new Date(), draft.weekOneStartDate) === week
+                return (
+                  <button
+                    key={week}
+                    type="button"
+                    className={`rounded-full px-4 py-2 text-sm font-semibold ${active ? 'bg-ink text-paper' : 'bg-card ring-1 ring-line'}`}
+                    onClick={() => void chooseTodayWeek(week)}
+                  >
+                    {week === 1 ? ru.settings.weekOne : ru.settings.weekTwo}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
           <Field
             label={ru.settings.weekStart}
             type="date"
