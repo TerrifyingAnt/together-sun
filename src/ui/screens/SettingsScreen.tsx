@@ -44,6 +44,7 @@ export function SettingsScreen() {
             displayNames: { [user.uid]: '' },
             dayWindow: { start: '09:00', end: '23:00' },
             minMeetingMinutes: 90,
+            placesFoundOn: '',
           },
       )
     }

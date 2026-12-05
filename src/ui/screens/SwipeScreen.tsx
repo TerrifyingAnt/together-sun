@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion'
 import { deleteProposedMatch, deleteSwipe, ensureMatch, readMatch, setMatchStatus, writeSwipe } from '@/data/social'
+import { HOME_CHILL, HOME_CHILL_ID } from '@/data/homeChill'
 import { fetchPlacesPage, fetchSwipeValues } from '@/data/places'
+import { saveConfig } from '@/data/social'
 import { partnerOf, type Place } from '@/data/models'
 import type { MatchStatus, SwipeValue } from '@/domain/match/logic'
 import { errorCode } from '@/data/firebase'
-import { ru } from '@/i18n/ru'
+import { fill, ru } from '@/i18n/ru'
+import { isoDate, parseIsoDate } from '@/domain/time'
 import { notifier } from '@/platform'
 import { useSession } from '../sessionStore'
 import { Button, Screen } from '../primitives'
@@ -40,7 +43,9 @@ export function SwipeScreen() {
   const deck = useMemo(() => {
     const seen = swipes.data ?? {}
     const all = pages.data?.pages.flatMap((page) => page.places) ?? []
-    return all.filter((place) => !seen[place.id])
+    const home = all.find((place) => place.id === HOME_CHILL_ID) ?? HOME_CHILL
+    const rest = all.filter((place) => place.id !== HOME_CHILL_ID && !seen[place.id])
+    return seen[HOME_CHILL_ID] ? [...rest, home] : [home, ...rest]
   }, [pages.data, swipes.data])
 
   const hasNextPage = pages.hasNextPage
@@ -71,6 +76,25 @@ export function SwipeScreen() {
   })
 
   const place = deck[0]
+
+  async function refreshFound() {
+    await pages.refetch()
+    if (!config) return
+    const placesFoundOn = isoDate(new Date())
+    try {
+      await saveConfig({ ...config, placesFoundOn })
+    } catch {
+      notifier.toast(ru.auth.offline)
+    }
+  }
+
+  const foundIso = config?.placesFoundOn || '2026-12-06'
+  const foundDate = parseIsoDate(foundIso)
+  const foundLabel = foundDate
+    ? fill(ru.swipe.foundOn, {
+        date: `${foundDate.getDate()} ${ru.schedule.months[foundDate.getMonth()]} ${foundDate.getFullYear()}`,
+      })
+    : foundIso
 
   async function decide(value: SwipeValue) {
     if (!place || !user) return
@@ -121,8 +145,8 @@ export function SwipeScreen() {
     <Screen>
       <div className="mb-4 flex items-center justify-between">
         <h1 className="font-display text-3xl">{ru.nav.swipe}</h1>
-        <button type="button" className="text-sm font-semibold text-muted" onClick={() => void pages.refetch()}>
-          {ru.swipe.refresh}
+        <button type="button" className="text-sm font-semibold text-muted" onClick={() => void refreshFound()}>
+          {foundLabel}
         </button>
       </div>
       {pages.isLoading || swipes.isLoading ? <p className="text-muted">{ru.loading}</p> : null}

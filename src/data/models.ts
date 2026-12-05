@@ -9,6 +9,7 @@ export interface AppConfig {
   displayNames: Record<string, string>
   dayWindow: { start: string; end: string }
   minMeetingMinutes: number
+  placesFoundOn: string
 }
 
 export interface Place {
@@ -80,6 +81,7 @@ export function mapConfig(raw: unknown): AppConfig {
     displayNames,
     dayWindow: isValidWindow(start, end) ? { start, end } : { start: '09:00', end: '23:00' },
     minMeetingMinutes: minutes && minutes > 0 ? minutes : 90,
+    placesFoundOn: asString(data.placesFoundOn),
   }
 }
 
