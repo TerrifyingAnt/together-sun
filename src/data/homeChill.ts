@@ -11,7 +11,8 @@ export const HOME_CHILL: Place = {
   address: 'Дома',
   lat: null,
   lng: null,
-  photoUrl: '',
+  photoUrl:
+    'https://upload.wikimedia.org/wikipedia/commons/thumb/b/bf/Cozy_Den_%28Unsplash%29.jpg/1280px-Cozy_Den_%28Unsplash%29.jpg',
   priceLevel: 0,
   tags: ['дом', 'вечер'],
   visits: [],

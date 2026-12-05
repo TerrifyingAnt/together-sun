@@ -51,15 +51,22 @@ export function MatchesScreen() {
               return (
                 <li key={item.placeId}>
                   <Link to={`/matches/${item.placeId}`} className="block rounded-3xl bg-card p-4 shadow-card">
-                    <div className="flex items-center justify-between gap-3">
-                      <h2 className="font-display text-xl">{place?.title ?? ru.matches.removed}</h2>
-                      <span className="text-xs font-semibold text-muted">{statusLabel[item.status]}</span>
+                    <div className="flex items-center gap-3">
+                      {place?.photoUrl ? (
+                        <img src={place.photoUrl} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
+                      ) : null}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-3">
+                          <h2 className="font-display text-xl">{place?.title ?? ru.matches.removed}</h2>
+                          <span className="text-xs font-semibold text-muted">{statusLabel[item.status]}</span>
+                        </div>
+                        {item.plannedSlot ? (
+                          <p className="mt-1 text-sm text-muted">
+                            {item.plannedSlot.date} {item.plannedSlot.start}–{item.plannedSlot.end}
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
-                    {item.plannedSlot ? (
-                      <p className="mt-1 text-sm text-muted">
-                        {item.plannedSlot.date} {item.plannedSlot.start}–{item.plannedSlot.end}
-                      </p>
-                    ) : null}
                   </Link>
                 </li>
               )

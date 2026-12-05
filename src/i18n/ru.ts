@@ -21,6 +21,7 @@ export const ru = {
     schedule: 'Расписание',
     swipe: 'Свайпы',
     matches: 'Совпадения',
+    newMatches: 'Новых совпадений: {count}',
     profile: 'Профиль',
   },
   auth: {

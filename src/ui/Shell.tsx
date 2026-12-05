@@ -5,7 +5,9 @@ import { fetchPlace, matchesQuery, reconcileLikes } from '@/data/places'
 import { mapMatch, partnerOf } from '@/data/models'
 import { fill, ru } from '@/i18n/ru'
 import { listenHardwareBack, notifier, scheduleStorage } from '@/platform'
+import { Confetti } from './components/Confetti'
 import { useMatchFeed } from './matchStore'
+import { readSeenMatches, rememberMatches, unseenCount } from './seenMatches'
 import { useSchedule } from './scheduleStore'
 import { useSession } from './sessionStore'
 
@@ -24,7 +26,13 @@ export function Shell() {
   const fromCache = useSchedule((state) => state.fromCache)
   const navigate = useNavigate()
   const location = useLocation()
+  const matches = useMatchFeed((state) => state.items)
+  const [seen, setSeen] = useState<string[]>(() => readSeenMatches(user?.uid ?? ''))
   const [online, setOnline] = useState(navigator.onLine)
+  const unseen = unseenCount(
+    matches.map((item) => item.placeId),
+    seen,
+  )
 
   useEffect(() => {
     const on = () => setOnline(true)
@@ -74,6 +82,17 @@ export function Shell() {
   }, [user, config])
 
   useEffect(() => {
+    setSeen(readSeenMatches(user?.uid ?? ''))
+  }, [user?.uid])
+
+  useEffect(() => {
+    if (!user || !location.pathname.startsWith('/matches')) return
+    const ids = matches.map((item) => item.placeId)
+    rememberMatches(user.uid, ids)
+    setSeen(readSeenMatches(user.uid))
+  }, [user, location.pathname, matches])
+
+  useEffect(() => {
     return listenHardwareBack(() => {
       if (location.pathname !== '/schedule') {
         navigate(-1)
@@ -94,11 +113,13 @@ export function Shell() {
             <NavLink
               key={to}
               to={to}
+              aria-label={to === '/matches' && unseen > 0 ? `${label}, ${fill(ru.nav.newMatches, { count: unseen })}` : undefined}
               className={({ isActive }) =>
-                `rounded-full px-3 py-2 text-sm font-semibold ${isActive ? 'bg-ink text-paper' : 'text-muted'}`
+                `relative rounded-full px-3 py-2 text-sm font-semibold ${isActive ? 'bg-ink text-paper' : 'text-muted'}`
               }
             >
               {label}
+              {to === '/matches' ? <MatchBadge count={unseen} /> : null}
             </NavLink>
           ))}
         </div>
@@ -114,16 +135,27 @@ export function Shell() {
             <NavLink
               key={to}
               to={to}
+              aria-label={to === '/matches' && unseen > 0 ? `${label}, ${fill(ru.nav.newMatches, { count: unseen })}` : undefined}
               className={({ isActive }) =>
-                `px-2 py-3 text-center text-xs font-semibold ${isActive ? 'text-sun' : 'text-muted'}`
+                `relative px-2 py-3 text-center text-xs font-semibold ${isActive ? 'text-sun' : 'text-muted'}`
               }
             >
               {label}
+              {to === '/matches' ? <MatchBadge count={unseen} /> : null}
             </NavLink>
           ))}
         </div>
       </nav>
     </div>
+  )
+}
+
+function MatchBadge({ count }: { count: number }) {
+  if (count <= 0) return null
+  return (
+    <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-sun px-1 text-[10px] font-bold leading-none text-sunink">
+      {count > 9 ? '9+' : count}
+    </span>
   )
 }
 
@@ -133,6 +165,7 @@ function MatchDialog() {
   if (!alert) return null
   return (
     <div className="fixed inset-0 z-50 grid place-items-end bg-ink/40 p-4 sm:place-items-center" role="presentation">
+      <Confetti burstKey={alert.placeId} />
       <div
         role="dialog"
         aria-modal="true"
