@@ -1,0 +1,44 @@
+services:
+  emulators:
+    build:
+      context: .
+      dockerfile: Dockerfile.emulators
+    ports:
+      - "9099:9099"
+      - "8080:8080"
+      - "4000:4000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:9099').then(()=>process.exit(0)).catch(()=>process.exit(1))",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 25s
+
+  seed:
+    build:
+      context: .
+      dockerfile: Dockerfile.seed
+    depends_on:
+      emulators:
+        condition: service_healthy
+    environment:
+      SEED_AUTH_URL: http://emulators:9099
+      SEED_FIRESTORE_URL: http://emulators:8080
+      SEED_PROJECT: demo-vdvoem
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8088:80"
+    depends_on:
+      seed:
+        condition: service_completed_successfully

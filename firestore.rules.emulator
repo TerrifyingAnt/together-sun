@@ -1,0 +1,83 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAllowed() {
+      return request.auth != null
+        && request.auth.token.email.matches('^.+@app[.]local$');
+    }
+
+    function liked(uid, placeId) {
+      return exists(/databases/$(database)/documents/users/$(uid)/swipes/$(placeId))
+        && get(/databases/$(database)/documents/users/$(uid)/swipes/$(placeId)).data.value == 'like';
+    }
+
+    match /config/app {
+      allow read: if isAllowed();
+      allow create, update: if isAllowed()
+        && request.resource.data.weekOneStartDate is string
+        && request.resource.data.columnOwners is map
+        && request.resource.data.displayNames is map
+        && request.resource.data.dayWindow is map
+        && request.resource.data.dayWindow.start is string
+        && request.resource.data.dayWindow.end is string
+        && request.resource.data.minMeetingMinutes is int
+        && request.resource.data.minMeetingMinutes > 0
+        && request.resource.data.minMeetingMinutes <= 1440;
+    }
+
+    match /schedule/{docId} {
+      allow read: if isAllowed() && docId in ['main', 'backup'];
+      allow create, update: if isAllowed()
+        && docId in ['main', 'backup']
+        && request.resource.data.meta is map
+        && request.resource.data.cells is map
+        && request.resource.size() < 1000000;
+      allow delete: if false;
+    }
+
+    match /places/{placeId} {
+      allow read: if isAllowed();
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if isAllowed();
+      allow create, update: if isAllowed()
+        && request.auth.uid == uid
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() < 80;
+      allow delete: if false;
+    }
+
+    match /users/{uid}/swipes/{placeId} {
+      allow read: if isAllowed();
+      allow create, update: if isAllowed()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['value', 'ts'])
+        && request.resource.data.value in ['like', 'dislike'];
+      allow delete: if isAllowed() && request.auth.uid == uid;
+    }
+
+    match /matches/{placeId} {
+      allow read: if isAllowed();
+      allow create: if isAllowed()
+        && request.resource.data.placeId == placeId
+        && request.resource.data.status == 'proposed'
+        && request.resource.data.userIds is list
+        && request.resource.data.userIds.size() == 2
+        && request.auth.uid in request.resource.data.userIds
+        && liked(request.resource.data.userIds[0], placeId)
+        && liked(request.resource.data.userIds[1], placeId);
+      allow update: if isAllowed()
+        && request.resource.data.placeId == resource.data.placeId
+        && request.resource.data.userIds == resource.data.userIds
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.status in ['proposed', 'planned', 'visited', 'declined'];
+      allow delete: if isAllowed() && resource.data.status == 'proposed';
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

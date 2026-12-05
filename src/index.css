@@ -1,0 +1,50 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --paper: 246 241 231;
+  --ink: 36 28 22;
+  --muted: 110 98 86;
+  --card: 255 252 247;
+  --line: 226 214 196;
+  --sun: 194 65 12;
+  --sunink: 255 247 237;
+  color-scheme: light;
+}
+
+.dark {
+  --paper: 22 18 16;
+  --ink: 246 241 231;
+  --muted: 186 172 156;
+  --card: 36 30 26;
+  --line: 78 66 56;
+  --sun: 255 183 3;
+  --sunink: 36 28 22;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: Manrope, 'Segoe UI', sans-serif;
+  background:
+    radial-gradient(900px 380px at 50% -120px, rgb(255 183 3 / 0.35), transparent 55%),
+    rgb(var(--paper));
+  color: rgb(var(--ink));
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+::selection {
+  background: rgb(255 183 3 / 0.45);
+}

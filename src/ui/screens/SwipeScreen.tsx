@@ -1,0 +1,230 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion'
+import { deleteProposedMatch, deleteSwipe, ensureMatch, readMatch, setMatchStatus, writeSwipe } from '@/data/social'
+import { fetchPlacesPage, fetchSwipeValues } from '@/data/places'
+import { partnerOf, type Place } from '@/data/models'
+import type { MatchStatus, SwipeValue } from '@/domain/match/logic'
+import { errorCode } from '@/data/firebase'
+import { ru } from '@/i18n/ru'
+import { notifier } from '@/platform'
+import { useSession } from '../sessionStore'
+import { Button, Screen } from '../primitives'
+
+interface Undo {
+  placeId: string
+  previous: SwipeValue | null
+  created: boolean
+  status: MatchStatus | null
+}
+
+export function SwipeScreen() {
+  const user = useSession((state) => state.user)
+  const config = useSession((state) => state.config)
+  const client = useQueryClient()
+  const uid = user?.uid ?? ''
+  const [undo, setUndo] = useState<Undo | null>(null)
+
+  const swipes = useQuery({
+    queryKey: ['swipes', uid],
+    enabled: Boolean(uid),
+    queryFn: () => fetchSwipeValues(uid),
+  })
+  const pages = useInfiniteQuery({
+    queryKey: ['places'],
+    initialPageParam: null as Awaited<ReturnType<typeof fetchPlacesPage>>['cursor'],
+    queryFn: ({ pageParam }) => fetchPlacesPage(pageParam),
+    getNextPageParam: (last) => (last.hasMore ? last.cursor : undefined),
+  })
+
+  const deck = useMemo(() => {
+    const seen = swipes.data ?? {}
+    const all = pages.data?.pages.flatMap((page) => page.places) ?? []
+    return all.filter((place) => !seen[place.id])
+  }, [pages.data, swipes.data])
+
+  const hasNextPage = pages.hasNextPage
+  const isFetchingNextPage = pages.isFetchingNextPage
+  const fetchNextPage = pages.fetchNextPage
+  const placesFailed = pages.isError
+  useEffect(() => {
+    if (deck.length < 3 && hasNextPage && !isFetchingNextPage && !placesFailed) void fetchNextPage()
+  }, [deck.length, hasNextPage, isFetchingNextPage, fetchNextPage, placesFailed])
+
+  useEffect(() => {
+    const next = deck[1]
+    if (!next?.photoUrl) return
+    const image = new Image()
+    image.src = next.photoUrl
+  }, [deck])
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return
+      if (event.key === 'ArrowRight') void decide('like')
+      if (event.key === 'ArrowLeft') void decide('dislike')
+      if (event.key === 'Backspace') void revert()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const place = deck[0]
+
+  async function decide(value: SwipeValue) {
+    if (!place || !user) return
+    const previous = swipes.data?.[place.id] ?? null
+    const existing = await readMatch(place.id).catch(() => null)
+    client.setQueryData<Record<string, SwipeValue>>(['swipes', uid], (current) => ({
+      ...(current ?? {}),
+      [place.id]: value,
+    }))
+    try {
+      await writeSwipe(uid, place.id, value)
+      const partner = config ? partnerOf(config, uid) : null
+      let created = false
+      if (value === 'like' && partner) {
+        try {
+          created = (await ensureMatch(uid, partner, place.id)) === 'created'
+        } catch (error) {
+          if (errorCode(error) === 'unavailable' || !navigator.onLine) notifier.toast(ru.swipe.matchLater)
+        }
+      }
+      if (value === 'dislike' && existing && existing.status !== 'visited') {
+        await setMatchStatus(place.id, 'declined')
+      }
+      setUndo({ placeId: place.id, previous, created, status: existing?.status ?? null })
+    } catch {
+      client.setQueryData(['swipes', uid], swipes.data)
+      notifier.toast(ru.swipe.offlineQueued)
+    }
+  }
+
+  async function revert() {
+    if (!undo || !user) return
+    const snapshot = undo
+    setUndo(null)
+    client.setQueryData<Record<string, SwipeValue>>(['swipes', uid], (current) => {
+      const next = { ...(current ?? {}) }
+      if (snapshot.previous) next[snapshot.placeId] = snapshot.previous
+      else delete next[snapshot.placeId]
+      return next
+    })
+    if (snapshot.previous) await writeSwipe(uid, snapshot.placeId, snapshot.previous)
+    else await deleteSwipe(uid, snapshot.placeId)
+    if (snapshot.created) await deleteProposedMatch(snapshot.placeId)
+    else if (snapshot.status) await setMatchStatus(snapshot.placeId, snapshot.status)
+  }
+
+  return (
+    <Screen>
+      <div className="mb-4 flex items-center justify-between">
+        <h1 className="font-display text-3xl">{ru.nav.swipe}</h1>
+        <button type="button" className="text-sm font-semibold text-muted" onClick={() => void pages.refetch()}>
+          {ru.swipe.refresh}
+        </button>
+      </div>
+      {pages.isLoading || swipes.isLoading ? <p className="text-muted">{ru.loading}</p> : null}
+      {pages.isError ? <p className="text-sm">{ru.errors.noNetwork}</p> : null}
+      {place ? (
+        <div className="relative mx-auto h-[32rem] max-w-md">
+          <AnimatePresence>
+            {deck.slice(0, 3).map((card, index) => (
+              <Card
+                key={card.id}
+                place={card}
+                active={index === 0}
+                depth={index}
+                onSwipe={(value) => void decide(value)}
+              />
+            ))}
+          </AnimatePresence>
+        </div>
+      ) : pages.isLoading ? null : (
+        <div className="rounded-3xl bg-card p-6 shadow-card">
+          <h2 className="font-display text-2xl">{ru.swipe.empty}</h2>
+          <p className="mt-2 text-sm text-muted">{ru.swipe.emptyHint}</p>
+          {pages.hasNextPage ? (
+            <Button className="mt-4" onClick={() => void pages.fetchNextPage()}>
+              {ru.swipe.loadMore}
+            </Button>
+          ) : null}
+        </div>
+      )}
+      <div className="mx-auto mt-4 flex max-w-md items-center justify-center gap-4">
+        <button
+          type="button"
+          aria-label={ru.swipe.nope}
+          className="grid h-16 w-16 place-items-center rounded-full bg-card text-2xl shadow-card ring-1 ring-line"
+          onClick={() => void decide('dislike')}
+        >
+          ✕
+        </button>
+        <button type="button" className="text-sm font-semibold text-muted" disabled={!undo} onClick={() => void revert()}>
+          {ru.swipe.undo}
+        </button>
+        <button
+          type="button"
+          aria-label={ru.swipe.like}
+          className="grid h-16 w-16 place-items-center rounded-full bg-sun text-2xl text-sunink shadow-card"
+          onClick={() => void decide('like')}
+        >
+          ♥
+        </button>
+      </div>
+    </Screen>
+  )
+}
+
+function Card({
+  place,
+  active,
+  depth,
+  onSwipe,
+}: {
+  place: Place
+  active: boolean
+  depth: number
+  onSwipe: (value: SwipeValue) => void
+}) {
+  const x = useMotionValue(0)
+  const rotate = useTransform(x, [-220, 0, 220], [-16, 0, 16])
+  const like = useTransform(x, [30, 140], [0, 1])
+  const nope = useTransform(x, [-140, -30], [1, 0])
+  return (
+    <motion.article
+      style={{ x, rotate, zIndex: 30 - depth }}
+      drag={active ? 'x' : false}
+      dragConstraints={{ left: 0, right: 0 }}
+      onDragEnd={(_, info) => {
+        if (!active) return
+        if (info.offset.x > 110) onSwipe('like')
+        else if (info.offset.x < -110) onSwipe('dislike')
+      }}
+      initial={{ scale: 0.96, y: depth * 12 }}
+      animate={{ scale: 1 - depth * 0.04, y: depth * 14 }}
+      exit={{ opacity: 0, transition: { duration: 0.2 } }}
+      className="absolute inset-0 overflow-hidden rounded-[2rem] bg-card shadow-card"
+    >
+      <div className="relative h-64 bg-amber-100">
+        {place.photoUrl ? (
+          <img src={place.photoUrl} alt="" className="h-full w-full object-cover" draggable={false} />
+        ) : null}
+        <motion.span style={{ opacity: like }} className="absolute left-4 top-4 rounded-xl border-4 border-emerald-500 px-3 py-1 font-display text-emerald-600">
+          {ru.swipe.like}
+        </motion.span>
+        <motion.span style={{ opacity: nope }} className="absolute right-4 top-4 rounded-xl border-4 border-rose-500 px-3 py-1 font-display text-rose-600">
+          {ru.swipe.nope}
+        </motion.span>
+      </div>
+      <div className="space-y-2 p-5">
+        <p className="text-xs font-semibold uppercase tracking-wider text-sun">{place.category}</p>
+        <h2 className="font-display text-3xl leading-none">{place.title}</h2>
+        <p className="text-sm text-muted">{place.address}</p>
+        <p className="line-clamp-3 text-sm">{place.description}</p>
+        <p className="text-sm">{'₽'.repeat(Math.max(0, Math.min(4, place.priceLevel)))}</p>
+      </div>
+    </motion.article>
+  )
+}
