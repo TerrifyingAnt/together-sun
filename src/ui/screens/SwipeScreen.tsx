@@ -153,7 +153,7 @@ export function SwipeScreen() {
       {pages.isLoading || swipes.isLoading ? <p className="text-muted">{ru.loading}</p> : null}
       {pages.isError ? <p className="text-sm">{ru.errors.noNetwork}</p> : null}
       {place ? (
-        <div className="relative mx-auto h-[32rem] max-w-md">
+        <div className="relative mx-auto h-[32rem] max-w-md [perspective:1400px]">
           <AnimatePresence>
             {deck.slice(0, 3).map((card, index) => (
               <Card
@@ -214,6 +214,21 @@ function visitBadge(place: Place, weekOneStartDate: string): string | null {
   return fill(ru.swipe.visit, { date: label, start: next.start, end: next.end })
 }
 
+const FOOD: Record<string, string> = {
+  'home-chill': '🍵',
+  'gorky-park': '🍦',
+  muzeon: '🥐',
+  'novaya-tretyakovka': '🍰',
+  'museum-moscow': '🥐',
+  kaffebrad: '🥐',
+  pioner: '☕',
+}
+
+function priceMark(level: number): string {
+  const clamped = Math.max(0, Math.min(3, Math.round(level)))
+  return clamped === 0 ? '🆓' : '🪙'.repeat(clamped)
+}
+
 function Card({
   place,
   weekOneStartDate,
@@ -228,13 +243,22 @@ function Card({
   onSwipe: (value: SwipeValue) => void
 }) {
   const when = visitBadge(place, weekOneStartDate)
+  const food = FOOD[place.id] ?? ''
+  const price = priceMark(place.priceLevel)
+  const priceLabel = ru.swipe.price[Math.max(0, Math.min(3, place.priceLevel))] ?? ''
+  const [flipped, setFlipped] = useState(false)
   const x = useMotionValue(0)
   const rotate = useTransform(x, [-220, 0, 220], [-16, 0, 16])
   const like = useTransform(x, [30, 140], [0, 1])
   const nope = useTransform(x, [-140, -30], [1, 0])
+
+  useEffect(() => {
+    setFlipped(false)
+  }, [place.id])
+
   return (
     <motion.article
-      style={{ x, rotate, zIndex: 30 - depth }}
+      style={{ x, rotate, zIndex: 30 - depth, transformStyle: 'preserve-3d' }}
       drag={active ? 'x' : false}
       dragConstraints={{ left: 0, right: 0 }}
       onDragEnd={(_, info) => {
@@ -242,33 +266,57 @@ function Card({
         if (info.offset.x > 110) onSwipe('like')
         else if (info.offset.x < -110) onSwipe('dislike')
       }}
-      initial={{ scale: 0.96, y: depth * 12 }}
-      animate={{ scale: 1 - depth * 0.04, y: depth * 14 }}
+      onTap={() => {
+        if (active) setFlipped((value) => !value)
+      }}
+      initial={{ scale: 0.96, y: depth * 12, rotateY: 0 }}
+      animate={{ scale: 1 - depth * 0.04, y: depth * 14, rotateY: flipped ? 180 : 0 }}
       exit={{ opacity: 0, transition: { duration: 0.2 } }}
-      className="absolute inset-0 overflow-hidden rounded-[2rem] bg-card shadow-card"
+      transition={{ rotateY: { duration: 0.55, ease: [0.2, 0.8, 0.2, 1] } }}
+      tabIndex={active ? 0 : -1}
+      aria-label={flipped ? ru.swipe.flipBack : ru.swipe.flip}
+      onKeyDown={(event) => {
+        if (!active) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          setFlipped((value) => !value)
+        }
+      }}
+      className="absolute inset-0 cursor-pointer outline-none"
     >
-      <div className="relative h-64 bg-amber-100">
-        {place.photoUrl ? (
-          <img src={place.photoUrl} alt="" className="h-full w-full object-cover" draggable={false} />
-        ) : null}
-        <motion.span style={{ opacity: like }} className="absolute left-4 top-4 rounded-xl border-4 border-emerald-500 px-3 py-1 font-display text-emerald-600">
-          {ru.swipe.like}
-        </motion.span>
-        <motion.span style={{ opacity: nope }} className="absolute right-4 top-4 rounded-xl border-4 border-rose-500 px-3 py-1 font-display text-rose-600">
-          {ru.swipe.nope}
-        </motion.span>
-        {when ? (
-          <span className="absolute bottom-3 left-3 rounded-full bg-ink/90 px-3 py-1 text-xs font-semibold text-paper">
-            {when}
-          </span>
-        ) : null}
+      <div className="absolute inset-0 overflow-hidden rounded-[2rem] bg-card shadow-card [backface-visibility:hidden]">
+        <div className="relative h-64 bg-amber-100">
+          {place.photoUrl ? (
+            <img src={place.photoUrl} alt="" className="h-full w-full object-cover" draggable={false} />
+          ) : null}
+          <motion.span style={{ opacity: like }} className="absolute left-4 top-4 rounded-xl border-4 border-emerald-500 px-3 py-1 font-display text-emerald-600">
+            {ru.swipe.like}
+          </motion.span>
+          <motion.span style={{ opacity: nope }} className="absolute right-4 top-4 rounded-xl border-4 border-rose-500 px-3 py-1 font-display text-rose-600">
+            {ru.swipe.nope}
+          </motion.span>
+          {when ? (
+            <span className="absolute bottom-3 left-3 rounded-full bg-ink/90 px-3 py-1 text-xs font-semibold text-paper">
+              {when}
+            </span>
+          ) : null}
+        </div>
+        <div className="space-y-2 p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-sun">{place.category}</p>
+          <h2 className="font-display text-3xl leading-none">{place.title}</h2>
+          <p className="text-sm text-muted">{place.address}</p>
+          <p className="text-lg leading-none" aria-label={[priceLabel, food ? ru.swipe.food : ''].filter(Boolean).join(', ')}>
+            {price}
+            {food ? ` ${food}` : ''}
+          </p>
+          <p className="text-xs font-semibold text-muted">{ru.swipe.flip}</p>
+        </div>
       </div>
-      <div className="space-y-2 p-5">
+      <div className="absolute inset-0 flex flex-col overflow-hidden rounded-[2rem] bg-card p-5 shadow-card [backface-visibility:hidden] [transform:rotateY(180deg)]">
         <p className="text-xs font-semibold uppercase tracking-wider text-sun">{place.category}</p>
-        <h2 className="font-display text-3xl leading-none">{place.title}</h2>
-        <p className="text-sm text-muted">{place.address}</p>
-        <p className="line-clamp-3 text-sm">{place.description}</p>
-        <p className="text-sm">{'₽'.repeat(Math.max(0, Math.min(4, place.priceLevel)))}</p>
+        <h2 className="mt-2 font-display text-3xl leading-none">{place.title}</h2>
+        <p className="mt-4 flex-1 overflow-y-auto text-sm leading-relaxed">{place.description}</p>
+        <p className="mt-3 text-xs font-semibold text-muted">{ru.swipe.flipBack}</p>
       </div>
     </motion.article>
   )
