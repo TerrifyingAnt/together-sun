@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion'
 import { deleteProposedMatch, deleteSwipe, ensureMatch, readMatch, setMatchStatus, writeSwipe } from '@/data/social'
 import { HOME_CHILL, HOME_CHILL_ID } from '@/data/homeChill'
-import { fetchPlacesPage, fetchSwipeValues } from '@/data/places'
+import { fetchPlacesPage, fetchSwipeValues, type StoredSwipe } from '@/data/places'
 import { saveConfig } from '@/data/social'
 import { partnerOf, type Place } from '@/data/models'
 import type { MatchStatus, SwipeValue } from '@/domain/match/logic'
@@ -20,6 +20,7 @@ interface Undo {
   previous: SwipeValue | null
   created: boolean
   status: MatchStatus | null
+  value: SwipeValue
 }
 
 export function SwipeScreen() {
@@ -27,7 +28,10 @@ export function SwipeScreen() {
   const config = useSession((state) => state.config)
   const client = useQueryClient()
   const uid = user?.uid ?? ''
-  const [undo, setUndo] = useState<Undo | null>(null)
+  const history = useRef<Undo[]>([])
+  const seeded = useRef(false)
+  const [undoCount, setUndoCount] = useState(0)
+  const [lead, setLead] = useState<string | null>(null)
 
   const swipes = useQuery({
     queryKey: ['swipes', uid],
@@ -45,9 +49,28 @@ export function SwipeScreen() {
     const seen = swipes.data ?? {}
     const all = pages.data?.pages.flatMap((page) => page.places) ?? []
     const home = all.find((place) => place.id === HOME_CHILL_ID) ?? HOME_CHILL
-    const rest = all.filter((place) => place.id !== HOME_CHILL_ID && !seen[place.id])
-    return seen[HOME_CHILL_ID] ? [...rest, home] : [home, ...rest]
-  }, [pages.data, swipes.data])
+    const byId = new Map(all.map((place) => [place.id, place]))
+    byId.set(HOME_CHILL_ID, home)
+    const waiting = new Set(all.filter((place) => place.id !== HOME_CHILL_ID && !seen[place.id]).map((place) => place.id))
+    if (!seen[HOME_CHILL_ID]) waiting.add(HOME_CHILL_ID)
+    const ordered: Place[] = []
+    if (lead && waiting.has(lead)) {
+      const card = byId.get(lead)
+      if (card) {
+        ordered.push(card)
+        waiting.delete(lead)
+      }
+    }
+    if (waiting.has(HOME_CHILL_ID)) {
+      ordered.push(home)
+      waiting.delete(HOME_CHILL_ID)
+    }
+    for (const place of all) {
+      if (waiting.has(place.id)) ordered.push(place)
+    }
+    if (seen[HOME_CHILL_ID] && lead !== HOME_CHILL_ID) ordered.push(home)
+    return ordered
+  }, [pages.data, swipes.data, lead])
 
   const hasNextPage = pages.hasNextPage
   const isFetchingNextPage = pages.isFetchingNextPage
@@ -76,7 +99,30 @@ export function SwipeScreen() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  useEffect(() => {
+    if (seeded.current || !swipes.data) return
+    seeded.current = true
+    const known = new Set(history.current.map((item) => item.placeId))
+    const older = Object.entries(swipes.data)
+      .filter(([placeId]) => !known.has(placeId))
+      .sort((left, right) => left[1].ts - right[1].ts || left[0].localeCompare(right[0]))
+      .map(([placeId, swipe]) => ({
+        placeId,
+        previous: null,
+        created: false,
+        status: null,
+        value: swipe.value,
+      }))
+    history.current = [...older, ...history.current]
+    setUndoCount(history.current.length)
+  }, [swipes.data])
+
   const place = deck[0]
+
+  function remember(item: Undo) {
+    history.current = [...history.current, item]
+    setUndoCount(history.current.length)
+  }
 
   async function refreshFound() {
     await pages.refetch()
@@ -99,19 +145,20 @@ export function SwipeScreen() {
 
   async function decide(value: SwipeValue) {
     if (!place || !user) return
-    const previous = swipes.data?.[place.id] ?? null
+    const previous = swipes.data?.[place.id]?.value ?? null
     const existing = await readMatch(place.id).catch(() => null)
-    client.setQueryData<Record<string, SwipeValue>>(['swipes', uid], (current) => ({
+    const entry: Undo = { placeId: place.id, previous, created: false, status: existing?.status ?? null, value }
+    remember(entry)
+    client.setQueryData<Record<string, StoredSwipe>>(['swipes', uid], (current) => ({
       ...(current ?? {}),
-      [place.id]: value,
+      [place.id]: { value, ts: Date.now() },
     }))
     try {
       await writeSwipe(uid, place.id, value)
       const partner = config ? partnerOf(config, uid) : null
-      let created = false
       if (value === 'like' && partner) {
         try {
-          created = (await ensureMatch(uid, partner, place.id)) === 'created'
+          entry.created = (await ensureMatch(uid, partner, place.id)) === 'created'
         } catch (error) {
           if (errorCode(error) === 'unavailable' || !navigator.onLine) notifier.toast(ru.swipe.matchLater)
         }
@@ -119,27 +166,42 @@ export function SwipeScreen() {
       if (value === 'dislike' && existing && existing.status !== 'visited') {
         await setMatchStatus(place.id, 'declined')
       }
-      setUndo({ placeId: place.id, previous, created, status: existing?.status ?? null })
     } catch {
+      history.current = history.current.filter((item) => item !== entry)
+      setUndoCount(history.current.length)
       client.setQueryData(['swipes', uid], swipes.data)
       notifier.toast(ru.swipe.offlineQueued)
     }
   }
 
   async function revert() {
-    if (!undo || !user) return
-    const snapshot = undo
-    setUndo(null)
-    client.setQueryData<Record<string, SwipeValue>>(['swipes', uid], (current) => {
+    if (!user || history.current.length === 0) return
+    const snapshot = history.current[history.current.length - 1]
+    history.current = history.current.slice(0, -1)
+    setUndoCount(history.current.length)
+    setLead(snapshot.placeId)
+    client.setQueryData<Record<string, StoredSwipe>>(['swipes', uid], (current) => {
       const next = { ...(current ?? {}) }
-      if (snapshot.previous) next[snapshot.placeId] = snapshot.previous
+      if (snapshot.previous) next[snapshot.placeId] = { value: snapshot.previous, ts: Date.now() }
       else delete next[snapshot.placeId]
       return next
     })
-    if (snapshot.previous) await writeSwipe(uid, snapshot.placeId, snapshot.previous)
-    else await deleteSwipe(uid, snapshot.placeId)
-    if (snapshot.created) await deleteProposedMatch(snapshot.placeId)
-    else if (snapshot.status) await setMatchStatus(snapshot.placeId, snapshot.status)
+    try {
+      if (snapshot.previous) await writeSwipe(uid, snapshot.placeId, snapshot.previous)
+      else await deleteSwipe(uid, snapshot.placeId)
+      if (snapshot.created || (snapshot.value === 'like' && !snapshot.previous && !snapshot.status)) {
+        await deleteProposedMatch(snapshot.placeId)
+      } else if (snapshot.status) {
+        await setMatchStatus(snapshot.placeId, snapshot.status)
+      }
+    } catch {
+      remember(snapshot)
+      client.setQueryData<Record<string, StoredSwipe>>(['swipes', uid], (current) => ({
+        ...(current ?? {}),
+        [snapshot.placeId]: { value: snapshot.value, ts: Date.now() },
+      }))
+      notifier.toast(ru.swipe.offlineQueued)
+    }
   }
 
   return (
@@ -187,7 +249,7 @@ export function SwipeScreen() {
         >
           ✕
         </button>
-        <button type="button" className="text-sm font-semibold text-muted" disabled={!undo} onClick={() => void revert()}>
+        <button type="button" className="text-sm font-semibold text-muted" disabled={undoCount === 0} onClick={() => void revert()}>
           {ru.swipe.undo}
         </button>
         <button

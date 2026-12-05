@@ -10,7 +10,7 @@ import {
   doc,
   getDoc,
 } from 'firebase/firestore'
-import { mapMatch, mapPlace, type MatchDoc, type Place } from './models'
+import { asMillis, mapMatch, mapPlace, type MatchDoc, type Place } from './models'
 import { firestore } from './firebase'
 import { ensureMatch } from './social'
 
@@ -32,12 +32,17 @@ export async function fetchPlacesPage(cursor: QueryDocumentSnapshot | null): Pro
   }
 }
 
-export async function fetchSwipeValues(uid: string): Promise<Record<string, 'like' | 'dislike'>> {
+export interface StoredSwipe {
+  value: 'like' | 'dislike'
+  ts: number
+}
+
+export async function fetchSwipeValues(uid: string): Promise<Record<string, StoredSwipe>> {
   const snap = await getDocs(collection(firestore(), 'users', uid, 'swipes'))
-  const values: Record<string, 'like' | 'dislike'> = {}
+  const values: Record<string, StoredSwipe> = {}
   snap.forEach((item) => {
     const value = item.data().value
-    if (value === 'like' || value === 'dislike') values[item.id] = value
+    if (value === 'like' || value === 'dislike') values[item.id] = { value, ts: asMillis(item.data().ts) ?? 0 }
   })
   return values
 }
