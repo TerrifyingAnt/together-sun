@@ -9,6 +9,7 @@ import { partnerOf, type Place } from '@/data/models'
 import type { MatchStatus, SwipeValue } from '@/domain/match/logic'
 import { errorCode } from '@/data/firebase'
 import { fill, ru } from '@/i18n/ru'
+import { nextVisit, upcomingVisits } from '@/domain/places/visits'
 import { isoDate, parseIsoDate } from '@/domain/time'
 import { notifier } from '@/platform'
 import { useSession } from '../sessionStore'
@@ -158,6 +159,7 @@ export function SwipeScreen() {
               <Card
                 key={card.id}
                 place={card}
+                weekOneStartDate={config?.weekOneStartDate ?? ''}
                 active={index === 0}
                 depth={index}
                 onSwipe={(value) => void decide(value)}
@@ -201,17 +203,31 @@ export function SwipeScreen() {
   )
 }
 
+function visitBadge(place: Place, weekOneStartDate: string): string | null {
+  const from = new Date()
+  from.setHours(0, 0, 0, 0)
+  const computed = weekOneStartDate ? upcomingVisits(place.id, weekOneStartDate, from, 14) : []
+  const next = nextVisit(computed.length ? computed : place.visits, new Date())
+  if (!next) return null
+  const date = parseIsoDate(next.date)
+  const label = date ? `${date.getDate()} ${ru.schedule.months[date.getMonth()]}` : next.date
+  return fill(ru.swipe.visit, { date: label, start: next.start, end: next.end })
+}
+
 function Card({
   place,
+  weekOneStartDate,
   active,
   depth,
   onSwipe,
 }: {
   place: Place
+  weekOneStartDate: string
   active: boolean
   depth: number
   onSwipe: (value: SwipeValue) => void
 }) {
+  const when = visitBadge(place, weekOneStartDate)
   const x = useMotionValue(0)
   const rotate = useTransform(x, [-220, 0, 220], [-16, 0, 16])
   const like = useTransform(x, [30, 140], [0, 1])
@@ -241,6 +257,11 @@ function Card({
         <motion.span style={{ opacity: nope }} className="absolute right-4 top-4 rounded-xl border-4 border-rose-500 px-3 py-1 font-display text-rose-600">
           {ru.swipe.nope}
         </motion.span>
+        {when ? (
+          <span className="absolute bottom-3 left-3 rounded-full bg-ink/90 px-3 py-1 text-xs font-semibold text-paper">
+            {when}
+          </span>
+        ) : null}
       </div>
       <div className="space-y-2 p-5">
         <p className="text-xs font-semibold uppercase tracking-wider text-sun">{place.category}</p>

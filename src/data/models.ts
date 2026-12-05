@@ -2,6 +2,7 @@ import { normalizeOwner } from '@/domain/schedule/labels'
 import { isValidWindow } from '@/domain/slots/suggest'
 import type { OwnerId, ScheduleDocument, ScheduleMeta } from '@/domain/schedule/types'
 import type { MatchStatus, SwipeValue } from '@/domain/match/logic'
+import type { PlaceVisit } from '@/domain/places/visits'
 
 export interface AppConfig {
   weekOneStartDate: string
@@ -23,6 +24,7 @@ export interface Place {
   photoUrl: string
   priceLevel: number
   tags: string[]
+  visits: PlaceVisit[]
   createdAt: number | null
 }
 
@@ -56,6 +58,20 @@ export function asMillis(value: unknown): number | null {
 
 function asStringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function asVisits(value: unknown): PlaceVisit[] {
+  if (!Array.isArray(value)) return []
+  const visits: PlaceVisit[] = []
+  for (const item of value) {
+    const data = asRecord(item)
+    const date = asString(data.date)
+    const start = asString(data.start)
+    const end = asString(data.end)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) continue
+    visits.push({ date, start, end })
+  }
+  return visits
 }
 
 export function mapConfig(raw: unknown): AppConfig {
@@ -98,6 +114,7 @@ export function mapPlace(id: string, raw: unknown): Place {
     photoUrl: asString(data.photoUrl),
     priceLevel: asNumber(data.priceLevel) ?? 0,
     tags: asStringList(data.tags),
+    visits: asVisits(data.visits),
     createdAt: asMillis(data.createdAt),
   }
 }

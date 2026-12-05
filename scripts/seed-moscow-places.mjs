@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { initializeApp } from 'firebase/app'
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth'
-import { collection, deleteDoc, doc, getDocs, getFirestore, setDoc, Timestamp } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDoc, getDocs, getFirestore, setDoc, Timestamp } from 'firebase/firestore'
+import { upcomingVisits } from '../src/domain/places/visits.ts'
 
 function readEnv(file) {
   const values = {}
@@ -29,19 +30,29 @@ const auth = getAuth(app)
 await signInWithEmailAndPassword(auth, local.USER1_EMAIL, local.USER1_PASSWORD)
 const db = getFirestore(app)
 
+const configSnap = await getDoc(doc(db, 'config', 'app'))
+const weekOneStartDate = String(configSnap.data()?.weekOneStartDate || '2026-01-05')
+const from = new Date()
+from.setHours(0, 0, 0, 0)
+const stamped = places.map((place) => ({
+  ...place,
+  visits: upcomingVisits(place.id, weekOneStartDate, from, 14),
+}))
+writeFileSync(new URL('../places_moscow.json', import.meta.url), `${JSON.stringify(stamped, null, 2)}\n`)
+
 const existing = await getDocs(collection(db, 'places'))
 for (const item of existing.docs) {
-  if (!places.some((place) => place.id === item.id)) await deleteDoc(item.ref)
+  if (!stamped.some((place) => place.id === item.id)) await deleteDoc(item.ref)
 }
 
 const base = Date.parse('2026-12-06T00:00:00+03:00')
-for (let index = 0; index < places.length; index += 1) {
-  const { id, ...rest } = places[index]
+for (let index = 0; index < stamped.length; index += 1) {
+  const { id, ...rest } = stamped[index]
   await setDoc(doc(db, 'places', id), {
     ...rest,
     createdAt: Timestamp.fromMillis(base + index * 1000),
   })
-  console.log(id)
+  console.log(id, rest.visits[0] ? `${rest.visits[0].date} ${rest.visits[0].start}-${rest.visits[0].end}` : 'нет окон')
 }
 
 await setDoc(doc(db, 'config', 'app'), { placesFoundOn: '2026-12-06' }, { merge: true })

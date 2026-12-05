@@ -14,5 +14,6 @@ export const HOME_CHILL: Place = {
   photoUrl: '',
   priceLevel: 0,
   tags: ['дом', 'вечер'],
+  visits: [],
   createdAt: null,
 }
