@@ -87,8 +87,21 @@ export function Shell() {
 
   return (
     <div>
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 pt-4">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 pt-4">
         <p className="font-display text-lg">{ru.appName}</p>
+        <div className="flex flex-wrap items-center gap-1">
+          {links.map(([to, label]) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                `rounded-full px-3 py-2 text-sm font-semibold ${isActive ? 'bg-ink text-paper' : 'text-muted'}`
+              }
+            >
+              {label}
+            </NavLink>
+          ))}
+        </div>
         <p className="text-xs text-muted" aria-live="polite">
           {sync}
         </p>

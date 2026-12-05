@@ -9,6 +9,7 @@ import { dayIndexMonday } from '@/domain/time'
 import { ru } from '@/i18n/ru'
 import { fileIO, notifier, scheduleStorage } from '@/platform'
 import { ScheduleGrid } from '../components/ScheduleGrid'
+import { TodayCard } from '../components/TodayCard'
 import { usePrefs } from '../prefsStore'
 import { Button, Screen } from '../primitives'
 import { useSchedule } from '../scheduleStore'
@@ -64,6 +65,15 @@ export function ScheduleScreen() {
 
   return (
     <Screen wide>
+      {view && config ? (
+        <TodayCard
+          doc={view}
+          config={config}
+          names={names}
+          treatMaybeAsFree={prefs.treatMaybeAsFree}
+          now={new Date()}
+        />
+      ) : null}
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl">{view?.meta.title || ru.schedule.title}</h1>
@@ -151,6 +161,7 @@ export function ScheduleScreen() {
           </Button>
         </form>
       </div>
+      {view ? <h2 className="mb-3 font-display text-2xl">{ru.schedule.table}</h2> : null}
       <div className="mb-3 flex gap-3 text-xs text-muted">
         <span>{ru.free}</span>
         <span>{ru.busy}</span>
