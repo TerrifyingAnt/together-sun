@@ -215,18 +215,22 @@ export function SwipeScreen() {
       {pages.isLoading || swipes.isLoading ? <p className="text-muted">{ru.loading}</p> : null}
       {pages.isError ? <p className="text-sm">{ru.errors.noNetwork}</p> : null}
       {place ? (
-        <div className="relative mx-auto h-[32rem] max-w-md [perspective:1400px]">
+        <div className="relative mx-auto h-[32rem] max-w-md">
           <AnimatePresence>
-            {deck.slice(0, 3).map((card, index) => (
-              <Card
-                key={card.id}
-                place={card}
-                weekOneStartDate={config?.weekOneStartDate ?? ''}
-                active={index === 0}
-                depth={index}
-                onSwipe={(value) => void decide(value)}
-              />
-            ))}
+            {deck
+              .slice(0, 3)
+              .map((card, index) => ({ card, index }))
+              .reverse()
+              .map(({ card, index }) => (
+                <Card
+                  key={card.id}
+                  place={card}
+                  weekOneStartDate={config?.weekOneStartDate ?? ''}
+                  active={index === 0}
+                  depth={index}
+                  onSwipe={(value) => void decide(value)}
+                />
+              ))}
           </AnimatePresence>
         </div>
       ) : pages.isLoading ? null : (
@@ -309,6 +313,7 @@ function Card({
   const price = priceMark(place.priceLevel)
   const priceLabel = ru.swipe.price[Math.max(0, Math.min(3, place.priceLevel))] ?? ''
   const [flipped, setFlipped] = useState(false)
+  const dragged = useRef(false)
   const x = useMotionValue(0)
   const rotate = useTransform(x, [-220, 0, 220], [-16, 0, 16])
   const like = useTransform(x, [30, 140], [0, 1])
@@ -318,18 +323,29 @@ function Card({
     setFlipped(false)
   }, [place.id])
 
+  function turn() {
+    if (!active || dragged.current) {
+      dragged.current = false
+      return
+    }
+    setFlipped((value) => !value)
+  }
+
   return (
+    <div
+      className={`absolute inset-0 ${active ? '' : 'pointer-events-none'}`}
+      style={{ zIndex: active ? 40 : 20 - depth, perspective: '1400px' }}
+    >
     <motion.article
-      style={{ x, rotate, zIndex: 30 - depth, transformStyle: 'preserve-3d' }}
+      style={{ x, rotate, transformStyle: 'preserve-3d' }}
       drag={active ? 'x' : false}
       dragConstraints={{ left: 0, right: 0 }}
+      dragElastic={0.7}
       onDragEnd={(_, info) => {
         if (!active) return
+        if (Math.abs(info.offset.x) > 8) dragged.current = true
         if (info.offset.x > 110) onSwipe('like')
         else if (info.offset.x < -110) onSwipe('dislike')
-      }}
-      onTap={() => {
-        if (active) setFlipped((value) => !value)
       }}
       initial={{ scale: 0.96, y: depth * 12, rotateY: 0 }}
       animate={{ scale: 1 - depth * 0.04, y: depth * 14, rotateY: flipped ? 180 : 0 }}
@@ -344,9 +360,12 @@ function Card({
           setFlipped((value) => !value)
         }
       }}
-      className="absolute inset-0 cursor-pointer outline-none"
+      className={`h-full w-full outline-none ${active ? 'cursor-pointer' : 'pointer-events-none'}`}
     >
-      <div className="absolute inset-0 overflow-hidden rounded-[2rem] bg-card shadow-card [backface-visibility:hidden]">
+      <div
+        className={`absolute inset-0 overflow-hidden rounded-[2rem] bg-card shadow-card [backface-visibility:hidden] ${flipped ? 'pointer-events-none' : ''}`}
+        onClick={turn}
+      >
         <div className="relative h-64 bg-amber-100">
           {place.photoUrl ? (
             <img src={place.photoUrl} alt="" className="h-full w-full object-cover" draggable={false} />
@@ -374,12 +393,16 @@ function Card({
           <p className="text-xs font-semibold text-muted">{ru.swipe.flip}</p>
         </div>
       </div>
-      <div className="absolute inset-0 flex flex-col overflow-hidden rounded-[2rem] bg-card p-5 shadow-card [backface-visibility:hidden] [transform:rotateY(180deg)]">
+      <div
+        className={`absolute inset-0 flex flex-col overflow-hidden rounded-[2rem] bg-card p-5 shadow-card [backface-visibility:hidden] [transform:rotateY(180deg)] ${flipped ? '' : 'pointer-events-none'}`}
+        onClick={turn}
+      >
         <p className="text-xs font-semibold uppercase tracking-wider text-sun">{place.category}</p>
         <h2 className="mt-2 font-display text-3xl leading-none">{place.title}</h2>
         <p className="mt-4 flex-1 overflow-y-auto text-sm leading-relaxed">{place.description}</p>
         <p className="mt-3 text-xs font-semibold text-muted">{ru.swipe.flipBack}</p>
       </div>
     </motion.article>
+    </div>
   )
 }
